@@ -1,0 +1,53 @@
+# Env / secrets
+.env
+.env.*
+!.env.example
+
+# Build output
+/bin/
+/out/
+/dist/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+
+# Test & coverage
+*.out
+coverage.*
+*.coverprofile
+profile.cov
+
+# Air (live reload)
+tmp/
+build-errors.log
+
+# Go workspace / vendor
+go.work
+go.work.sum
+/vendor/
+
+# Logs
+*.log
+
+# Local DB data / docker volumes
+/data/
+*.db
+*.sqlite
+*.sqlite3
+
+# Editor / IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Claude Code local settings
+.claude/settings.local.json

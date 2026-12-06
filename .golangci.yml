@@ -1,0 +1,28 @@
+version: "2"
+
+# Default linters (errcheck, govet, ineffassign, staticcheck, unused) plus a
+# few cheap, low-noise ones. Add more when a real bug class shows up, not before.
+linters:
+  enable:
+    - errorlint      # errors compared with == or type-asserted instead of errors.Is/As
+    - misspell
+    - nolintlint     # //nolint must name a linter and say why
+    - unconvert
+    - usestdlibvars  # http.MethodGet instead of "GET", etc.
+  settings:
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+  exclusions:
+    generated: lax   # sqlc output in internal/modules/*/internal/store
+    presets:
+      - std-error-handling
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - starter-app

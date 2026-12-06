@@ -1,0 +1,27 @@
+version: "2"
+# One entry per module. Every module reads the full schema (db/migrations) but
+# only writes queries against its own tables (db/queries/<module>/<table>.sql);
+# generated code lives in the module's internal/store so other modules cannot
+# import it.
+sql:
+  - &module
+    engine: postgresql
+    schema: db/migrations
+    queries: db/queries/identity
+    gen:
+      go: &go
+        package: store
+        out: internal/modules/identity/internal/store
+        sql_package: pgx/v5
+        emit_interface: false
+        emit_json_tags: false
+        emit_empty_slices: true
+        overrides:
+          - db_type: timestamptz
+            go_type: time.Time
+  - <<: *module
+    queries: db/queries/post
+    gen:
+      go:
+        <<: *go
+        out: internal/modules/post/internal/store
