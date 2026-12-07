@@ -12,14 +12,21 @@ package (`package post`), so they can call unexported constructors such as `newS
 
 | | Unit | Integration |
 | --- | --- | --- |
-| File | `xxx_test.go` | `xxx_integration_test.go` |
+| File | `service_test.go` | `service_integration_test.go` |
 | Needs | nothing | Postgres (`TEST_DB_URL`) |
-| Dependencies | fakes for other modules (and the DB, if needed) | `pgtest.New(t)`: a fresh, migrated DB per test |
+| Dependencies | fakes for other modules, `store.New(nil)` for the DB | `pgtest.New(t)`: a fresh, migrated DB per test |
 | Test here | validation, normalization, branching, error translation, cross-module logic | SQL: keyset pagination, unique indexes, constraints, transactions |
-| Example | `post/create_test.go`, `identity/register_test.go` | `post/query_integration_test.go`, `identity/register_integration_test.go` |
+| Example | `post/service_test.go`, `user/service_test.go` | `post/service_integration_test.go`, `user/service_integration_test.go` |
+
+The test files mirror the code: one pair per module. A use case in its own file (`transfer.go`) gets
+its own pair (`transfer_test.go`, `transfer_integration_test.go`).
 
 Rule of thumb: when the SQL itself is what could be wrong, write an integration test. Do not build an
 ever-growing fake database to avoid one.
+
+`internal/app/app_integration_test.go` is the one end-to-end test: it boots `httpx.New` plus
+`app.Register` on a `pgtest` database and drives the API over HTTP. Extend it when you add a module or
+route, with one happy path and the error cases whose status or shape matters to clients.
 
 ## 2. Commands
 
@@ -35,42 +42,50 @@ test. Use `-v` to check. CI runs a Postgres service with `-race`, so integration
 
 ## 3. Unit Tests with Fakes
 
-Fake another module by implementing the interface the module declares in `deps.go`:
+Fake another module by implementing the interface the module declares in `module.go`:
 
 ```go
-type fakeIdentity struct{ users map[int64]identity.User }
+type fakeUsers map[int64]user.User
 
-func (f fakeIdentity) GetUser(_ context.Context, id int64) (identity.User, error) {
-	u, ok := f.users[id]
+func (f fakeUsers) Get(_ context.Context, id int64) (user.User, error) {
+	u, ok := f[id]
 	if !ok {
-		return identity.User{}, errs.NotFound("user not found") // same error kind as the real one
+		return user.User{}, errs.NotFound("user not found") // same error kind as the real one
 	}
 	return u, nil
 }
 ```
 
-When a unit test needs the store but not real SQL, embed `store.DBTX` and implement only the method
-used (`create_test.go`'s `fakeDB` answers `QueryRow`). Any other call panics, which is what you want.
+Unit tests have **no database**: build the service with `store.New(nil)`. Any query panics, so a test
+that passes also proves invalid input never reached the database. Do not write a fake database: when
+a test needs rows, it is an integration test.
 
 ```go
-svc := newService(store.New(&fakeDB{}), fakeIdentity{users: map[int64]identity.User{7: {ID: 7, Name: "Ada"}}})
+func newTestService(users Users) *Service {
+	return newService(store.New(nil), users)
+}
+
+_, err := newTestService(fakeUsers{7: {ID: 7, Name: "Ada"}}).Create(t.Context(), CreateInput{AuthorID: 99})
 ```
+
+A dependency that fails gets its own small fake (`brokenUsers` in `post/service_test.go`), so you can
+check the failure becomes a 500 (`errs.KindInternal`) and not a validation error.
 
 ## 4. Integration Tests
 
 ```go
-func TestRegister_DB(t *testing.T) {
+func TestUser_DB(t *testing.T) {
 	pool := pgtest.New(t)   // own database, all migrations applied, dropped after the test
 	ctx := t.Context()
 	svc := newService(store.New(pool))
 
-	u, err := svc.Register(ctx, RegisterInput{Name: "Ada", Email: "Ada@Example.com", Password: "s3cretpass"})
+	u, err := svc.Create(ctx, CreateInput{Name: "Ada", Email: "Ada@Example.com"})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	t.Run("duplicate email in another case is a conflict", func(t *testing.T) {
-		_, err := svc.Register(ctx, RegisterInput{Name: "Other", Email: "ADA@example.com", Password: "s3cretpass"})
+		_, err := svc.Create(ctx, CreateInput{Name: "Other", Email: "ADA@example.com"})
 		if !errs.IsKind(err, errs.KindConflict) {
 			t.Fatalf("err = %v, want KindConflict", err)
 		}
@@ -89,18 +104,18 @@ func TestRegister_DB(t *testing.T) {
 ## 5. Style
 
 **Table-driven tests** use a valid base, one mutation per case, and expected outcomes as data
-(`identity/register_test.go`):
+(`user/service_test.go`):
 
 ```go
-valid := RegisterInput{Name: "Ada", Email: "ada@example.com", Password: "s3cretpass"}
+valid := CreateInput{Name: "Ada", Email: "ada@example.com"}
 tests := []struct {
 	name       string
-	mutate     func(*RegisterInput)
+	mutate     func(*CreateInput)
 	wantFields []string // nil = valid
 }{
-	{"valid", func(*RegisterInput) {}, nil},
-	{"blank name", func(in *RegisterInput) { in.Name = "   " }, []string{"name"}},
-	{"name limit counts runes", func(in *RegisterInput) { in.Name = strings.Repeat("é", 100) }, nil},
+	{"valid", func(*CreateInput) {}, nil},
+	{"blank name", func(in *CreateInput) { in.Name = "   " }, []string{"name"}},
+	{"name limit counts runes", func(in *CreateInput) { in.Name = strings.Repeat("é", 100) }, nil},
 }
 for _, tt := range tests {
 	t.Run(tt.name, func(t *testing.T) { /* ... */ })
@@ -118,9 +133,9 @@ if !errs.IsKind(err, errs.KindNotFound) { ... }       // which kind
 
 Compare messages only where the message is the contract, as in `httpx/errorhandler_test.go`.
 
-**Test boundaries:** a value at the limit and one past it (72 and 73 password bytes, 100 and 101
-runes), empty and whitespace-only input, and a side effect that must *not* happen
-(`len(db.inserts) == 0` on a validation error).
+**Test boundaries:** a value at the limit and one past it (200 and 201 title runes, 100 and 101
+name runes), empty and whitespace-only input, and a side effect that must *not* happen
+(a validation error must never reach `store.New(nil)`).
 
 **Helpers:** use `t.Context()` for contexts, `t.Setenv`, `t.Chdir(t.TempDir())` for config tests, and
 `t.Helper()` in helpers. Use `t.Fatalf` with got/want: `"status = %d, want %d"`.

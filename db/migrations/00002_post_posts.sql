@@ -1,6 +1,6 @@
 -- +goose Up
 -- author_id intentionally has no FOREIGN KEY to users: users belong to the
--- identity module, and modules only talk through their public Go API.
+-- user module, and modules only talk through their public Go API.
 CREATE TABLE posts (
     id         BIGSERIAL PRIMARY KEY,
     author_id  BIGINT      NOT NULL,

@@ -11,10 +11,12 @@ import (
 	"github.com/labstack/echo/v5"
 	goredis "github.com/redis/go-redis/v9"
 
-	"starter-app/internal/modules/identity"
 	"starter-app/internal/modules/post"
+	"starter-app/internal/modules/user"
 )
 
+// Deps is the shared infrastructure, opened once in cmd/api and handed to
+// the modules that need it.
 type Deps struct {
 	DB    *pgxpool.Pool
 	Redis *goredis.Client
@@ -24,11 +26,17 @@ type Deps struct {
 }
 
 // Register builds all modules and mounts them on e.
+//
+// To add a module (copy the shape of internal/modules/post):
+//  1. db/migrations/NNNNN_<module>_<table>.sql and db/queries/<module>/<table>.sql
+//  2. an entry in sqlc.yaml, then `make sqlc`
+//  3. internal/modules/<module>/: <module>.go, module.go, service.go, handler.go
+//  4. build it below, after the modules it depends on, and mount its routes on v1
 func Register(e *echo.Echo, d Deps) {
-	identityMod := identity.New(identity.Deps{DB: d.DB})
+	userMod := user.New(user.Deps{DB: d.DB})
 	postMod := post.New(post.Deps{
-		DB:       d.DB,
-		Identity: identityMod.Service(), // post -> identity
+		DB:    d.DB,
+		Users: userMod.Service(), // post -> user
 	})
 
 	e.GET("/healthz", healthz)
@@ -41,7 +49,7 @@ func Register(e *echo.Echo, d Deps) {
 	// to the modules whose contract changes and mount them here: v1 keeps
 	// serving unchanged next to it.
 	v1 := api.Group("/v1")
-	identityMod.RegisterRoutesV1(v1)
+	userMod.RegisterRoutesV1(v1)
 	postMod.RegisterRoutesV1(v1)
 }
 

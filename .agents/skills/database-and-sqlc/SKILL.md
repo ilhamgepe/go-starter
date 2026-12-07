@@ -8,7 +8,7 @@ description: Covers go-starter's Postgres layer, including goose migrations (and
 ## 1. Ownership
 
 - Every table belongs to exactly one module. Only that module's queries touch it.
-- Migration files are named after the owning module: `00001_identity_users.sql`, `00002_post_posts.sql`.
+- Migration files are named after the owning module: `00001_user_users.sql`, `00002_post_posts.sql`.
 - **No foreign keys and no JOINs across modules.** `posts.author_id` has no FK to `users`, by design
   (see the comment in the migration). Ask the other module through its service instead (see
   `writing-go-starter-code`).
@@ -43,7 +43,7 @@ add a new file per change.
 -- +goose Up
 CREATE TABLE posts (
     id         BIGSERIAL PRIMARY KEY,
-    author_id  BIGINT      NOT NULL,   -- no FK: users belong to identity
+    author_id  BIGINT      NOT NULL,   -- no FK: users belong to the user module
     title      TEXT        NOT NULL,
     body       TEXT        NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -87,8 +87,13 @@ SELECT * FROM posts WHERE id = @id;
 -- name: ListUsersByIDs :many
 SELECT * FROM users WHERE id = ANY(@ids::bigint[]);
 
--- name: UpdatePostTitle :one
-UPDATE posts SET title = @title, updated_at = now() WHERE id = @id
+-- name: UpdatePost :one
+-- PATCH semantics: a NULL argument keeps the current value.
+UPDATE posts
+SET title      = COALESCE(sqlc.narg(title), title),
+    body       = COALESCE(sqlc.narg(body), body),
+    updated_at = now()
+WHERE id = @id
 RETURNING *;
 
 -- name: DeletePost :execrows
@@ -96,7 +101,8 @@ DELETE FROM posts WHERE id = @id;
 ```
 
 - Use named params (`@name`). Optional params use `sqlc.narg(name)::type` and become `pgtype.Int8`,
-  `pgtype.Timestamptz` and so on. Set `Valid: true` only when the value is present (see `post/query.go`).
+  `pgtype.Timestamptz` and so on. Set `Valid: true` only when the value is present (see `List` in `post/service.go`,
+and `optText` in the same file).
 - `SELECT *` / `RETURNING *` returns the generated table struct (`store.Post`). That is fine, because it
   never leaves the module.
 - Choose the result annotation: `:one` (single row, `pgx.ErrNoRows` if none), `:many` (slice, empty
@@ -131,7 +137,7 @@ func toUser(u store.User) User { // in service.go
 ```
 
 - **Map `store.*` to the module's public types before returning.** Store types never leave the module,
-  and they may contain secrets (`PasswordHash`).
+  and they may hold columns clients must never see (internal flags, credentials if you add them).
 - **Translate errors right after the query** (see `errors-and-logging`):
   `postgres.IsNoRows(err)` becomes `errs.NotFound(...)`, `postgres.IsUniqueViolation(err)` becomes
   `errs.Conflict(...)`, and anything else is `fmt.Errorf("module.Method: %w", err)`.
@@ -168,7 +174,7 @@ func (s *Service) Publish(ctx context.Context, id int64) (Post, error) {
 - `InTx` commits on a nil error, and rolls back on an error or a panic. **The error comes back
   unchanged**, so `errs` kinds still map to their HTTP status.
 - Nested `InTx` on a `pgx.Tx` creates a savepoint.
-- Keep the transaction short. Do slow, non-DB work (bcrypt, HTTP calls, calls into other modules)
+- Keep the transaction short. Do slow, non-DB work (password hashing, HTTP calls, calls into other modules)
   **before** it starts.
 - A transaction never spans modules.
 - For another isolation level, use `pgx.BeginTxFunc` directly.

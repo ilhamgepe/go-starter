@@ -7,11 +7,11 @@ sql:
   - &module
     engine: postgresql
     schema: db/migrations
-    queries: db/queries/identity
+    queries: db/queries/user
     gen:
       go: &go
         package: store
-        out: internal/modules/identity/internal/store
+        out: internal/modules/user/internal/store
         sql_package: pgx/v5
         emit_interface: false
         emit_json_tags: false

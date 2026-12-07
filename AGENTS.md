@@ -3,8 +3,7 @@
 Modular monolith JSON API: Go 1.27 · Echo v5 · Postgres 16 (pgx v5) · Redis 8 · sqlc · goose · slog.
 The Go module path is `starter-app`.
 
-**Status: in development.** The schema may still change freely (see Database below). There is no
-authentication yet, so `POST /api/v1/posts` takes `author_id` in the body until login exists.
+**Status: in development.** The schema may still change freely (see Database below).
 
 ## Project Layout
 
@@ -19,13 +18,14 @@ authentication yet, so `POST /api/v1/posts` takes `author_id` in the body until 
 | `internal/platform/pagination/` | Cursor (keyset) pagination shared by every list endpoint |
 | `internal/platform/postgres/` | pgx pool, `InTx`, `IsNoRows`, `IsUniqueViolation`, migrations; `pgtest/` for integration tests |
 | `internal/platform/redis/` | Shared Redis client |
-| `internal/modules/<name>/` | One folder per business module (`identity`, `post`) |
+| `internal/modules/<name>/` | One folder per business module (examples: `user`, `post`) |
 | `internal/modules/<name>/internal/store/` | sqlc-generated code, private to the module. Never edit by hand |
 | `db/migrations/` | goose migrations, also the schema for sqlc; embedded into the binary by `db/db.go` |
 | `db/queries/<module>/<table>.sql` | sqlc queries, one file per table |
 
 ## Commands
 
+- First run: `cp .env.example .env && make up && make migrate-up && make run`. `make` alone lists every target.
 - Start Postgres and Redis: `make up`. Run the API: `make run`, or `make dev` for hot reload.
 - Unit tests (no DB needed): `make test-unit`. All tests, including integration: `make test` (needs `make up`).
 - Run one test: `go test ./internal/modules/post -run TestCreate`.
@@ -42,10 +42,14 @@ These are the rules of this project. Where generic Go advice disagrees, this fil
   `internal/modules/post/` is the reference module: it shows every pattern, including cross-module calls.
 - **Modules own their data.** A module imports `platform/*` and only the *root package* of another
   module, never its `internal/...`. Each module owns its tables: no JOINs or foreign keys across modules.
-  The consumer declares the interface it needs (`post/deps.go`); `internal/app` passes the provider's
-  `*Service`. Dependencies go one way (`post → identity`).
-- **One use case per file.** Add a use case as a new file with a `(s *Service) Method(ctx, in XxxInput)`
-  method. `service.go` holds only the struct, its constructor and mapping helpers.
+  The consumer declares the interface it needs (`Users` in `post/module.go`); `internal/app` passes the provider's
+  `*Service`. Dependencies go one way (`post → user`).
+- **A module has four files:** `<module>.go` (package doc + public types), `module.go` (`Deps`, the
+  interfaces it needs from other modules, routes), `service.go` (business logic), `handler.go` (HTTP).
+- **Split files by complexity, not by verb.** Plain CRUD stays together in `service.go` as
+  `(s *Service) Method(ctx, in XxxInput)` methods. A use case with real complexity of its own
+  (a transaction over several writes, retries, idempotency, external calls) gets its own file named
+  after it (`transfer.go`, `publish.go`).
 - **Thin handlers.** Bind the request, call the service with `c.Request().Context()`, then return
   `httpx.OK`/`httpx.Created`. Return every error unchanged: handlers never write error responses
   and never log them.

@@ -141,4 +141,4 @@ matching query and a matching index, and still use no OFFSET.
 
 Fakes cannot check the keyset `WHERE` clause. Write an integration test that creates rows with
 **duplicate `created_at` values**, walks every page with a small `limit`, and asserts the full id
-sequence and that the walk ends. Copy `post/query_integration_test.go`.
+sequence and that the walk ends. Copy `TestList_WalksAllPagesInOrder` in `post/service_integration_test.go`.

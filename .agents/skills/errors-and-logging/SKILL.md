@@ -25,7 +25,7 @@ status (5xx = ERROR, 4xx = WARN). Business code only decides *which* error to re
 | Per-field input problems | `errs.ValidationError` (`return v.Err()`) | 422 | `validation_failed` (+ `fields`) |
 | Bad input that is not a field (e.g. malformed cursor) | `errs.Invalid(msg)` or `errs.Wrap(errs.KindInvalid, msg, cause)` | 400 | `invalid` |
 | Resource missing | `errs.NotFound("post not found")` | 404 | `not_found` |
-| Unique conflict, wrong state | `errs.Conflict("email is already registered")` | 409 | `conflict` |
+| Unique conflict, wrong state | `errs.Conflict("email is already in use")` | 409 | `conflict` |
 | Not authenticated | `errs.Unauthorized(msg)` | 401 | `unauthorized` |
 | Authenticated but not allowed | `errs.Forbidden(msg)` | 403 | `forbidden` |
 | Anything unexpected (DB down, bug, upstream API) | `fmt.Errorf("module.Method: step: %w", err)` | 500 | `internal` |
@@ -57,26 +57,26 @@ by design. Translate it explicitly if it should mean something else.
 would become a 500:
 
 ```go
-u, err := s.q.GetUserByID(ctx, id)
+u, err := s.q.GetUser(ctx, id)
 if err != nil {
 	if postgres.IsNoRows(err) {
 		return User{}, errs.NotFound("user not found")
 	}
-	return User{}, fmt.Errorf("identity.GetUser: %w", err)
+	return User{}, fmt.Errorf("user.Get: %w", err)
 }
 ```
 
 ```go
 if postgres.IsUniqueViolation(err) {
-	return User{}, errs.Conflict("email is already registered")
+	return User{}, errs.Conflict("email is already in use")
 }
 ```
 
 **Wrapping format:** `fmt.Errorf("<module>.<Method>: <step>: %w", err)`, as in
-`"identity.Register: hash password: %w"` and `"post.Create: insert: %w"`. Unexported helpers skip the
+`"post.Create: get author: %w"` and `"post.Create: insert: %w"`. Unexported helpers skip the
 module prefix (`"get authors: %w"`) because their exported caller adds it. Always use `%w` (never
 `%v`) so `errors.Is` and `errs.IsKind` still work. Write no "failed to" and no "error:".
-The log then reads like a stack: `post.List: get authors: identity.GetUsers: ...`.
+The log then reads like a stack: `post.List: get authors: user.GetMany: ...`.
 
 **Checking errors:**
 
@@ -89,7 +89,7 @@ errors.Is(err, context.DeadlineExceeded)
 
 Never compare with `==` or use a type assertion; the `errorlint` linter rejects both.
 
-**Give a dependency's error your own meaning** when it differs: `post.Create` turns identity's
+**Give a dependency's error your own meaning** when it differs: `post.Create` turns user's
 `KindNotFound` into a validation error on `author_id`. Pass a kind through unchanged only when it
 means the same thing to your caller.
 
@@ -117,7 +117,7 @@ process-wide slog default. Echo uses the same logger.
 automatically:
 
 ```go
-slog.InfoContext(ctx, "user registered", "user_id", u.ID)       // in services
+slog.InfoContext(ctx, "user created", "user_id", u.ID)       // in services
 c.Logger().WarnContext(ctx, "readiness check failed", "check", name, "error", err) // in handlers/app
 ```
 
@@ -125,7 +125,7 @@ c.Logger().WarnContext(ctx, "readiness check failed", "check", name, "error", er
 
 **Style:**
 
-- Message: a short lowercase event, usually past tense: `"user registered"`, `"post deleted"`,
+- Message: a short lowercase event, usually past tense: `"user created"`, `"post deleted"`,
   `"migration applied"`.
 - Attributes: key/value pairs with snake_case keys, reused across the codebase: `user_id`, `post_id`,
   `error`, `duration`. Log IDs rather than whole structs.
@@ -135,13 +135,13 @@ c.Logger().WarnContext(ctx, "readiness check failed", "check", name, "error", er
 | Level | Use for |
 | --- | --- |
 | `Debug` | Development detail. Off in production (`LOG_LEVEL=info`) |
-| `Info` | Business events (user registered) and lifecycle (server listening, shutdown) |
+| `Info` | Business events (user created, post deleted) and lifecycle (server listening, shutdown) |
 | `Warn` | Something degraded but handled (a readiness check failing) |
 | `Error` | A failure nobody else will report: background goroutines, cleanup, `main`. Request errors are already logged by the request logger |
 
 **Request-scoped attributes:** `logger.WithAttrs` adds attributes to every log call made with the
-returned context. The HTTP middleware uses it for `request_id`. Auth middleware should do the same for
-`user_id` once login exists:
+returned context. The HTTP middleware uses it for `request_id`. If the project adds authentication, its
+middleware should do the same for the caller's id:
 
 ```go
 ctx = logger.WithAttrs(ctx, slog.Int64("user_id", userID))

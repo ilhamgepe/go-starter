@@ -4,12 +4,26 @@ version: "2"
 # few cheap, low-noise ones. Add more when a real bug class shows up, not before.
 linters:
   enable:
+    - depguard       # import direction between platform, modules and the composition root
     - errorlint      # errors compared with == or type-asserted instead of errors.Is/As
     - misspell
     - nolintlint     # //nolint must name a linter and say why
     - unconvert
     - usestdlibvars  # http.MethodGet instead of "GET", etc.
   settings:
+    depguard:
+      # Only what the compiler cannot catch: a platform package that no module
+      # imports (e.g. redis) could import a module without forming a cycle.
+      # Modules importing internal/app already fail as an import cycle.
+      rules:
+        platform:
+          files:
+            - "**/internal/platform/**"
+          deny:
+            - pkg: starter-app/internal/modules
+              desc: platform is infrastructure shared by modules; it must not depend on them
+            - pkg: starter-app/internal/app
+              desc: platform must not depend on the composition root
     nolintlint:
       require-explanation: true
       require-specific: true

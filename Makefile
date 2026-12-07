@@ -46,8 +46,8 @@ vuln: ## Report known vulnerabilities in dependencies and the stdlib
 
 check: vet lint sqlc-check vuln test ## Everything CI runs
 
-fmt: ## gofmt
-	gofmt -w .
+fmt: ## Format code and group imports (formatters in .golangci.yml: gofmt + goimports)
+	golangci-lint fmt ./...
 
 sqlc: ## Generate code from SQL
 	sqlc generate

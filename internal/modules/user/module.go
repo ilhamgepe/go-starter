@@ -1,10 +1,10 @@
-package identity
+package user
 
 import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/labstack/echo/v5"
 
-	"starter-app/internal/modules/identity/internal/store"
+	"starter-app/internal/modules/user/internal/store"
 )
 
 // Deps are the infrastructure dependencies this module needs.
@@ -18,6 +18,7 @@ type Module struct {
 	h   *handler
 }
 
+// New builds the module from its dependencies.
 func New(d Deps) *Module {
 	svc := newService(store.New(d.DB))
 	return &Module{svc: svc, h: &handler{svc: svc}}
@@ -28,7 +29,8 @@ func (m *Module) Service() *Service { return m.svc }
 
 // RegisterRoutesV1 mounts the v1 routes under g (/api/v1).
 func (m *Module) RegisterRoutesV1(g *echo.Group) {
-	r := g.Group("/identity")
-	r.POST("/register", m.h.register)
-	r.GET("/users/:id", m.h.getUser)
+	r := g.Group("/users")
+	r.POST("", m.h.create)
+	r.GET("", m.h.list)
+	r.GET("/:id", m.h.get)
 }

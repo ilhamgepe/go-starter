@@ -9,7 +9,6 @@ require (
 	github.com/labstack/echo/v5 v5.4.7
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/redis/go-redis/v9 v9.24.1
-	golang.org/x/crypto v0.59.0
 )
 
 require (

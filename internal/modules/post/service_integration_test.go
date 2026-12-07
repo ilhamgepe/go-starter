@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"starter-app/internal/modules/identity"
 	"starter-app/internal/modules/post/internal/store"
+	"starter-app/internal/platform/errs"
 	"starter-app/internal/platform/pagination"
 	"starter-app/internal/platform/postgres/pgtest"
 )
@@ -16,10 +16,10 @@ import (
 func TestList_WalksAllPagesInOrder(t *testing.T) {
 	pool := pgtest.New(t)
 	ctx := t.Context()
-	svc := newService(store.New(pool), fakeIdentity{users: map[int64]identity.User{
+	svc := newService(store.New(pool), fakeUsers{
 		1: {ID: 1, Name: "Ada"},
 		2: {ID: 2, Name: "Linus"},
-	}})
+	})
 
 	// 7 posts by alternating authors. Several share a created_at, so the id
 	// tie-breaker in (created_at, id) decides their order.
@@ -93,6 +93,54 @@ func TestList_WalksAllPagesInOrder(t *testing.T) {
 		}
 		if got := walk(t, 2); !slices.Equal(got, want) {
 			t.Fatalf("ids = %v, want %v", got, want)
+		}
+	})
+}
+
+// Create, update and delete against real Postgres: the COALESCE that keeps
+// unset fields and the rows-affected check of DELETE are what fakes cannot check.
+func TestCreateUpdateDelete_DB(t *testing.T) {
+	pool := pgtest.New(t)
+	ctx := t.Context()
+	svc := newService(store.New(pool), fakeUsers{1: {ID: 1, Name: "Ada"}})
+
+	p, err := svc.Create(ctx, CreateInput{AuthorID: 1, Title: " Old title ", Body: "Old body"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.ID == 0 || p.Title != "Old title" || p.Author.Name != "Ada" {
+		t.Fatalf("created post = %+v", p)
+	}
+
+	t.Run("update changes only the fields that are set", func(t *testing.T) {
+		got, err := svc.Update(ctx, p.ID, UpdateInput{Title: new("  New title ")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Title != "New title" || got.Body != "Old body" || got.Author.Name != "Ada" {
+			t.Fatalf("post = %+v", got)
+		}
+		if !got.UpdatedAt.After(p.UpdatedAt) {
+			t.Fatalf("updated_at = %v, want after %v", got.UpdatedAt, p.UpdatedAt)
+		}
+	})
+
+	t.Run("update of a missing post is not found", func(t *testing.T) {
+		_, err := svc.Update(ctx, p.ID+1000, UpdateInput{Body: new("x")})
+		if !errs.IsKind(err, errs.KindNotFound) {
+			t.Fatalf("err = %v, want KindNotFound", err)
+		}
+	})
+
+	t.Run("delete removes it, a second delete is not found", func(t *testing.T) {
+		if err := svc.Delete(ctx, p.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.Get(ctx, p.ID); !errs.IsKind(err, errs.KindNotFound) {
+			t.Fatalf("Get after delete err = %v, want KindNotFound", err)
+		}
+		if err := svc.Delete(ctx, p.ID); !errs.IsKind(err, errs.KindNotFound) {
+			t.Fatalf("second Delete err = %v, want KindNotFound", err)
 		}
 	})
 }
