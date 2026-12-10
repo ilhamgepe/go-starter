@@ -198,7 +198,7 @@ Most examples online are for Echo v4. In this repo:
 ## 8. Go Style in This Repo
 
 - Short, flat functions with early returns. One `switch` with `case` guards beats nested `if`s
-  (see `user.CreateInput.validate`).
+  (see the `switch` in `post.Create` for the author lookup).
 - Name use cases with verbs (`Create`, `List`, `Update`) and types with domain nouns (`Post`, `Author`).
   Avoid stutter: write `post.Service`, not `post.PostService`.
 - Comments explain *why* (`// no FK: author may be gone`), not what the next line does. Exported

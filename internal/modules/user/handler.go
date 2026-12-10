@@ -12,13 +12,13 @@ type handler struct {
 }
 
 type createRequest struct {
-	Name  string `json:"name"`
-	Email string `json:"email"`
+	Name  string `json:"name" validate:"notblank,max=100"`
+	Email string `json:"email" validate:"notblank,email"`
 }
 
 func (h *handler) create(c *echo.Context) error {
 	var req createRequest
-	if err := c.Bind(&req); err != nil {
+	if err := httpx.BindValid(c, &req); err != nil {
 		return err
 	}
 	u, err := h.svc.Create(c.Request().Context(), CreateInput(req))

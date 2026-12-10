@@ -4,9 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"net/mail"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -26,7 +24,9 @@ func newService(q *store.Queries) *Service {
 	return &Service{q: q}
 }
 
-// CreateInput is the input of Create.
+// CreateInput is the input of Create. Shape rules (required, length, email
+// format) are checked in the handler; the service only normalizes and applies
+// business rules.
 type CreateInput struct {
 	Name  string
 	Email string
@@ -37,31 +37,9 @@ func (in *CreateInput) normalize() {
 	in.Email = strings.ToLower(strings.TrimSpace(in.Email))
 }
 
-func (in CreateInput) validate() error {
-	var v errs.ValidationError
-
-	switch n := utf8.RuneCountInString(in.Name); {
-	case n == 0:
-		v.Add("name", "is required")
-	case n > 100:
-		v.Add("name", "must be at most 100 characters")
-	}
-
-	if in.Email == "" {
-		v.Add("email", "is required")
-	} else if addr, err := mail.ParseAddress(in.Email); err != nil || addr.Address != in.Email {
-		v.Add("email", "must be a valid email address")
-	}
-
-	return v.Err()
-}
-
 // Create adds a user. The email must not be in use yet (case-insensitive).
 func (s *Service) Create(ctx context.Context, in CreateInput) (User, error) {
 	in.normalize()
-	if err := in.validate(); err != nil {
-		return User{}, err
-	}
 
 	u, err := s.q.CreateUser(ctx, store.CreateUserParams{Name: in.Name, Email: in.Email})
 	if err != nil {

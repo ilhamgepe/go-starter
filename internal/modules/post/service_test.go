@@ -5,7 +5,6 @@ import (
 	"errors"
 	"maps"
 	"slices"
-	"strings"
 	"testing"
 
 	"starter-app/internal/modules/post/internal/store"
@@ -14,7 +13,8 @@ import (
 )
 
 // Unit tests: no database. They cover what the service decides on its own
-// (validation, translating the user module's errors). What depends on SQL is
+// (business validation, translating the user module's errors). Shape rules
+// (required, length) live in the handler tags: see handler_test.go. What depends on SQL is
 // in service_integration_test.go.
 
 // fakeUsers stands in for the user module.
@@ -65,9 +65,6 @@ func TestCreate_RejectsBadInput(t *testing.T) {
 	}{
 		{"unknown author", CreateInput{AuthorID: 99, Title: "t", Body: "b"}, []string{"author_id"}},
 		{"missing author", CreateInput{Title: "t", Body: "b"}, []string{"author_id"}},
-		{"blank title and body", CreateInput{AuthorID: 7, Title: "  ", Body: ""}, []string{"body", "title"}},
-		{"title too long", CreateInput{AuthorID: 7, Title: strings.Repeat("é", 201), Body: "b"}, []string{"title"}},
-		{"everything wrong at once", CreateInput{AuthorID: 99}, []string{"author_id", "body", "title"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -104,10 +101,6 @@ func TestUpdate_RejectsBadInput(t *testing.T) {
 		wantFields []string // nil: expect errs.KindInvalid instead
 	}{
 		{"nothing to update", UpdateInput{}, nil},
-		{"blank title", UpdateInput{Title: new("   ")}, []string{"title"}},
-		{"title too long", UpdateInput{Title: new(strings.Repeat("a", 201))}, []string{"title"}},
-		{"blank body", UpdateInput{Body: new("")}, []string{"body"}},
-		{"both blank", UpdateInput{Title: new(""), Body: new(" ")}, []string{"body", "title"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

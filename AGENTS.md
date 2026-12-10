@@ -13,7 +13,7 @@ The Go module path is `starter-app`.
 | `internal/app/app.go` | Composition root: builds every module, wires cross-module deps, mounts routes, `/healthz`, `/readyz` |
 | `internal/config/` | Env config by section (`APP_`, `HTTP_`, `LOG_`, `DB_`, `REDIS_`), reports every error at once |
 | `internal/platform/errs/` | Application errors with a `Kind`, plus `ValidationError` |
-| `internal/platform/httpx/` | Echo setup, middleware stack, central `ErrorHandler`, `OK`/`Created`/`PathID` helpers |
+| `internal/platform/httpx/` | Echo setup, middleware stack, central `ErrorHandler`, `OK`/`Created`/`PathID`/`BindValid` helpers |
 | `internal/platform/logger/` | slog setup and `WithAttrs` (request-scoped log attributes) |
 | `internal/platform/pagination/` | Cursor (keyset) pagination shared by every list endpoint |
 | `internal/platform/postgres/` | pgx pool, `InTx`, `IsNoRows`, `IsUniqueViolation`, migrations; `pgtest/` for integration tests |
@@ -53,8 +53,10 @@ These are the rules of this project. Where generic Go advice disagrees, this fil
 - **Thin handlers.** Bind the request, call the service with `c.Request().Context()`, then return
   `httpx.OK`/`httpx.Created`. Return every error unchanged: handlers never write error responses
   and never log them.
-- **Validation lives in the service**, not the handler: normalize, then collect *all* problems in an
-  `errs.ValidationError` and `return v.Err()` (never `&v`).
+- **Validation has two layers, one error shape.** Cheap *shape* rules (required, length, format) are
+  `validate` tags on the handler's request struct, checked by `httpx.BindValid`. *Business* rules and
+  anything needing I/O stay in the service: normalize, then collect *all* problems in an
+  `errs.ValidationError` and `return v.Err()` (never `&v`). Both produce the same 422 `validation_failed`.
 - **Errors.** Return `errs.NotFound/Conflict/Invalid/Unauthorized/Forbidden` for errors the client
   should see. Wrap everything else as `fmt.Errorf("module.Method: step: %w", err)`: it becomes a 500,
   and its details are logged but never sent. Turn `postgres.IsNoRows` into `NotFound` and
@@ -88,8 +90,8 @@ documents how this repo already does it, with real code, plus the best practice 
   or whole module, cross-module communication, handlers and routes, Echo v5 footguns.
 - `errors-and-logging`: which error to return, how errors become HTTP responses, wrapping
   conventions, the single-handling rule, slog usage, levels, `request_id`, what never to log.
-- `validation-and-input`: binding request bodies, path and query params, the normalize/validate
-  pattern, `ValidationError` messages, validation that needs I/O.
+- `validation-and-input`: binding request bodies, path and query params, `validate` tags in the
+  handler, the normalize/validate pattern in the service, `ValidationError` messages, validation that needs I/O.
 - `database-and-sqlc`: migrations and the dev-phase reset, writing sqlc queries, adding a module to
   `sqlc.yaml`, mapping store types, DB error translation, transactions with `InTx`, avoiding N+1.
 - `cursor-pagination`: the full recipe for a list endpoint (SQL, index, service, handler), filters,

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -41,8 +40,6 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Post, error) {
 	in.Body = strings.TrimSpace(in.Body)
 
 	var v errs.ValidationError
-	checkTitle(&v, in.Title)
-	checkBody(&v, in.Body)
 
 	// Cross-module call: ask the user module whether the author exists.
 	var author Author
@@ -154,17 +151,11 @@ func (s *Service) Update(ctx context.Context, id int64, in UpdateInput) (Post, e
 		return Post{}, errs.Invalid("nothing to update: set title and/or body")
 	}
 
-	var v errs.ValidationError
 	if in.Title != nil {
 		in.Title = new(strings.TrimSpace(*in.Title))
-		checkTitle(&v, *in.Title)
 	}
 	if in.Body != nil {
 		in.Body = new(strings.TrimSpace(*in.Body))
-		checkBody(&v, *in.Body)
-	}
-	if err := v.Err(); err != nil {
-		return Post{}, err
 	}
 
 	p, err := s.q.UpdatePost(ctx, store.UpdatePostParams{
@@ -198,22 +189,6 @@ func (s *Service) Delete(ctx context.Context, id int64) error {
 	}
 	slog.InfoContext(ctx, "post deleted", "post_id", id)
 	return nil
-}
-
-// checkTitle and checkBody hold the field rules shared by Create and Update.
-func checkTitle(v *errs.ValidationError, title string) {
-	switch {
-	case title == "":
-		v.Add("title", "is required")
-	case utf8.RuneCountInString(title) > 200:
-		v.Add("title", "must be at most 200 characters")
-	}
-}
-
-func checkBody(v *errs.ValidationError, body string) {
-	if body == "" {
-		v.Add("body", "is required")
-	}
 }
 
 // withAuthors loads all authors in one call to the user module (no N+1).
